@@ -68,12 +68,15 @@ const facing=async(im,B)=>{
   if(side){const a=await avg(1),b=await avg(3);return a>b?1:3}
   const a=await avg(0);if(a>.9)return 0;return await avg(2)>a+.1?2:0;
 };
+const typical=B=>B.length?B.map(b=>Math.min(b.w,b.h)).sort((a,b)=>a-b)[B.length>>1]:0;
 const scan=async({im,side=1280,cols,turned})=>{
   const B=await find(im,side),L=[];
   if(!turned){const t=await facing(im,B);if(t)return{turn:t}}
   for(let i=0;i<B.length;i++){const l=await read(im,B[i]);if(l.text&&l.score>.5)L.push(l);postMessage({progress:(i+1)/B.length})}
+  /* 도장, 로고, 선처럼 글자로 착각하기 쉬운 모양을 뺀다. 표 안의 0, 1, - 처럼 크기가 보통이고 또렷한 것은 남긴다 */
+  const mid=typical(L),K=L.filter(l=>!(l.ch.length<=2&&((/^[oO0ㅇ○●◯□■◇◆•·.,|ㅣlI1\/\-_~=ㅡ一()\[\]]+$/.test(l.text)&&(l.score<.85||l.h>1.8*mid))||l.score<.6||(l.h>2.5*mid&&l.score<.9))));L.length=0;L.push(...K);
   const low=new Set();for(const l of L){let w='',m=1;for(const[c,v]of[...l.ch,[' ',1]]){if(c===' '){if(w&&m<.75)low.add(w);w='';m=1}else{w+=c;m=Math.min(m,v)}}}
   return{boxes:L.map(({cx,cy,w,h,a})=>({cx,cy,w,h,a})),text:lay(L,cols),low:[...low].slice(0,20),n:B.length};
 };
 let chain=Promise.resolve();
-onmessage=e=>{const{id,boot:b,job,find:f}=e.data;chain=chain.then(async()=>{try{postMessage({id,ok:b?(await boot(b),true):f?await find(f.im,f.side):await scan(job)})}catch(x){postMessage({id,err:String(x?.message||x)})}})};
+onmessage=e=>{const{id,boot:b,job,find:f}=e.data;chain=chain.then(async()=>{try{postMessage({id,ok:b?(await boot(b),true):f?(B=>{const m=typical(B);return B.filter(b=>B.length<3||Math.min(b.w,b.h)<2.2*m||Math.max(b.w,b.h)>1.8*Math.min(b.w,b.h))})(await find(f.im,f.side)):await scan(job)})}catch(x){postMessage({id,err:String(x?.message||x)})}})};

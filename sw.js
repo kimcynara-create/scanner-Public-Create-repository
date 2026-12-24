@@ -1,5 +1,5 @@
 /* 오프라인 담당: 저장해 둔 파일을 인터넷 없이 돌려준다. 앱을 고치면 SHELL 번호를 올린다 */
-const SHELL='ocr-shell-v3',ENGINE='ocr-engine-v2';
+const SHELL='ocr-shell-v4',ENGINE='ocr-engine-v2';
 const FILES=['./','index.html','scan.js','ocr.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 addEventListener('install',e=>e.waitUntil(caches.open(SHELL).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>skipWaiting())));
 addEventListener('activate',e=>e.waitUntil((async()=>{
