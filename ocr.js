@@ -1,0 +1,71 @@
+/* 글자 읽는 일꾼: PaddleOCR PP-OCRv5 한국어 모델(Apache-2.0)을 이 기기 안에서 돌린다.
+   사진에서 글줄을 찾고(det) → 줄마다 반듯하게 잘라 → 글자를 읽는다(rec). */
+let det,rec,dict,ort_;
+const boot=async({ort:o,wasm,detUrl,recUrl,ymlUrl})=>{
+  importScripts(o);ort_=self.ort;ort_.env.wasm.wasmPaths=wasm;ort_.env.wasm.numThreads=1;ort_.env.logLevel='error';
+  const get=async u=>{const r=await fetch(u);if(!r.ok)throw Error(u+' '+r.status);return r},opt={executionProviders:['wasm'],graphOptimizationLevel:'all'};
+  const yml=await(await get(ymlUrl)).text(),list=[];let on=false;
+  for(const l of yml.split('\n')){if(/^\s*character_dict:/.test(l)){on=true;continue}if(!on)continue;const m=/^\s*- (.*)$/.exec(l.replace(/\r$/,''));if(!m)break;let c=m[1];if(c.length>2&&c[0]==="'"&&c.endsWith("'"))c=c.slice(1,-1).replace(/''/g,"'");else if(c.length>2&&c[0]==='"')c=JSON.parse(c);list.push(c)}
+  dict=['',...list,' '];
+  det=await ort_.InferenceSession.create(new Uint8Array(await(await get(detUrl)).arrayBuffer()),opt);
+  rec=await ort_.InferenceSession.create(new Uint8Array(await(await get(recUrl)).arrayBuffer()),opt);
+};
+/* 가운데 (cx,cy), 기울기 a, 크기 w×h 영역을 W×H로 옮긴다. 줄일 때는 여러 점을 평균해 획이 깨지지 않게 한다 */
+const crop=(im,cx,cy,a,w,h,W,H,put)=>{
+  const {data:d,width:iw,height:ih}=im,c=Math.cos(a),s=Math.sin(a),kx=w/W,ky=h/H,nx=Math.max(1,Math.min(4,Math.round(kx))),ny=Math.max(1,Math.min(4,Math.round(ky))),n=1/(nx*ny);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    let r=0,g=0,b=0;
+    for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+      const u=(x+(i+.5)/nx)*kx-w/2,v=(y+(j+.5)/ny)*ky-h/2;
+      const X=Math.max(0,Math.min(iw-1.001,cx+u*c-v*s-.5)),Y=Math.max(0,Math.min(ih-1.001,cy+u*s+v*c-.5)),x0=X|0,y0=Y|0,fx=X-x0,fy=Y-y0,p=(y0*iw+x0)*4,q=p+iw*4,A=(1-fx)*(1-fy),B=fx*(1-fy),C=(1-fx)*fy,D=fx*fy;
+      r+=d[p]*A+d[p+4]*B+d[q]*C+d[q+4]*D;g+=d[p+1]*A+d[p+5]*B+d[q+1]*C+d[q+5]*D;b+=d[p+2]*A+d[p+6]*B+d[q+2]*C+d[q+6]*D;
+    }
+    put(y*W+x,r*n,g*n,b*n);
+  }
+};
+const hull=p=>{p.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const half=q=>{const h=[];for(const c of q){while(h.length>1){const a=h[h.length-2],b=h[h.length-1];if((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])<=0)h.pop();else break}h.push(c)}h.pop();return h};return[...half(p),...half([...p].reverse())]};
+const box=pts=>{const H=hull(pts);let best=null;for(let i=0;i<H.length;i++){const a=H[i],b=H[(i+1)%H.length],t=Math.atan2(b[1]-a[1],b[0]-a[0]),c=Math.cos(t),s=Math.sin(t);let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const[x,y]of H){const u=x*c+y*s,v=y*c-x*s;if(u<x0)x0=u;if(u>x1)x1=u;if(v<y0)y0=v;if(v>y1)y1=v}
+    const w=x1-x0+1,h=y1-y0+1;if(!best||w*h<best.A){const u=(x0+x1)/2,v=(y0+y1)/2;best={A:w*h,cx:u*c-v*s,cy:u*s+v*c,w,h,a:t}}}
+  if(!best)return null;let{w,h,a}=best;a=((a+Math.PI/4)%(Math.PI/2)+Math.PI/2)%(Math.PI/2)-Math.PI/4;const t=((best.a-a)/(Math.PI/2)%2+2)%2;if(Math.round(t)===1)[w,h]=[h,w];return{...best,w,h,a}};
+const find=async(im,side)=>{
+  const k=Math.min(1.5,side/Math.max(im.width,im.height)),W=Math.max(32,Math.round(im.width*k/32)*32),H=Math.max(32,Math.round(im.height*k/32)*32),n=W*H,t=new Float32Array(3*n);
+  crop(im,im.width/2,im.height/2,0,im.width,im.height,W,H,(i,r,g,b)=>{t[i]=(b/255-.485)/.229;t[n+i]=(g/255-.456)/.224;t[2*n+i]=(r/255-.406)/.225});
+  const out=await det.run({[det.inputNames[0]]:new ort_.Tensor('float32',t,[1,3,H,W])}),P=out[det.outputNames[0]].data,seen=new Uint8Array(n),st=new Int32Array(n),kx=im.width/W,ky=im.height/H,res=[];
+  for(let s=0;s<n;s++){
+    if(seen[s]||P[s]<=.3)continue;let top=1,sum=0,cnt=0;const edge=[];st[0]=s;seen[s]=1;
+    while(top){const i=st[--top],x=i%W,y=(i-x)/W;sum+=P[i];cnt++;let e=false;
+      for(let dy=-1;dy<2;dy++)for(let dx=-1;dx<2;dx++){if(!dx&&!dy)continue;const X=x+dx,Y=y+dy;if(X<0||Y<0||X>=W||Y>=H){e=true;continue}const j=Y*W+X;if(P[j]<=.3)e=true;else if(!seen[j]){seen[j]=1;st[top++]=j}}
+      if(e)edge.push([x,y])}
+    if(cnt<12||sum/cnt<.55)continue;const b=box(edge);if(!b||Math.min(b.w,b.h)<3)continue;
+    const g=b.w*b.h*1.6/(2*(b.w+b.h));res.push({cx:(b.cx+.5)*kx,cy:(b.cy+.5)*ky,w:(b.w+2*g)*kx,h:(b.h+2*g)*ky,a:Math.atan2(Math.sin(b.a)*ky,Math.cos(b.a)*kx)});
+  }
+  return res;
+};
+const read=async(im,b)=>{
+  let{w,h,a}=b;if(h>w*2.5){[w,h]=[h,w];a-=Math.PI/2}
+  const H=48,cw=Math.max(8,Math.min(3200,Math.round(H*w/h))),W=Math.max(320,Math.ceil(cw/8)*8),n=W*H,t=new Float32Array(3*n);
+  crop(im,b.cx,b.cy,a,w,h,cw,H,(i,r,g,bl)=>{const j=(i/cw|0)*W+i%cw;t[j]=bl/127.5-1;t[n+j]=g/127.5-1;t[2*n+j]=r/127.5-1});
+  const o=(await rec.run({[rec.inputNames[0]]:new ort_.Tensor('float32',t,[1,3,H,W])}))[rec.outputNames[0]],[,T,C]=o.dims,d=o.data;
+  if(C!==dict.length)throw Error('dict '+C+' '+dict.length);
+  const ch=[];let last=0;for(let i=0;i<T;i++){let m=0,v=-1;for(let j=0,q=i*C;j<C;j++)if(d[q+j]>v){v=d[q+j];m=j}if(m&&m!==last)ch.push([dict[m],v]);last=m}
+  while(ch.length&&ch[0][0]===' ')ch.shift();while(ch.length&&ch[ch.length-1][0]===' ')ch.pop();
+  return{...b,text:ch.map(c=>c[0]).join(''),ch,score:ch.length?ch.reduce((s,c)=>s+c[1],0)/ch.length:0};
+};
+/* 읽은 조각을 사람이 읽는 순서로: 같은 높이는 한 줄, 멀리 떨어진 칸은 탭 */
+const lay=(L,cols)=>{
+  if(!L.length)return'';const A=L.map(l=>l.a).sort((x,y)=>x-y)[L.length>>1],c=Math.cos(A),s=Math.sin(A);
+  const B=L.map(l=>({...l,x:l.cx*c+l.cy*s,y:l.cy*c-l.cx*s}));
+  const rows=G=>{const R=[];for(const l of G.sort((p,q)=>p.y-q.y)){const r=R.find(r=>Math.abs(r.y-l.y)<.5*Math.min(r.h,l.h));if(r){r.i.push(l);r.y=r.i.reduce((z,q)=>z+q.y,0)/r.i.length}else R.push({y:l.y,h:l.h,i:[l]})}
+    return R.sort((p,q)=>p.y-q.y).map(r=>{r.i.sort((p,q)=>p.x-q.x);let t='';r.i.forEach((l,i)=>{if(i){const p=r.i[i-1],g=(l.x-l.w/2)-(p.x+p.w/2);t+=g>1.2*Math.min(l.h,p.h)?'\t':' '}t+=l.text});return t}).join('\n')};
+  if(!cols)return rows(B);
+  const split=(G,d)=>{if(G.length<4||d>3)return rows(G);const S=[...G].sort((p,q)=>(p.x-p.w/2)-(q.x-q.w/2));let e=-1e9,best=null;const h=G.map(l=>l.h).sort((x,y)=>x-y)[G.length>>1];S.forEach((l,i)=>{const g=l.x-l.w/2-e;if(i>1&&i<S.length-1&&g>.4*h&&(!best||g>best.g))best={g,i};e=Math.max(e,l.x+l.w/2)});return best?split(S.slice(0,best.i),d+1)+'\n\n'+split(S.slice(best.i),d+1):rows(G)};
+  return split(B,0);
+};
+const scan=async({im,side=1280,cols})=>{
+  const B=await find(im,side),L=[];
+  for(let i=0;i<B.length;i++){const l=await read(im,B[i]);if(l.text&&l.score>.5)L.push(l);postMessage({progress:(i+1)/B.length})}
+  const low=new Set();for(const l of L){let w='',m=1;for(const[c,v]of[...l.ch,[' ',1]]){if(c===' '){if(w&&m<.75)low.add(w);w='';m=1}else{w+=c;m=Math.min(m,v)}}}
+  return{text:lay(L,cols),low:[...low].slice(0,20),n:B.length};
+};
+let chain=Promise.resolve();
+onmessage=e=>{const{id,boot:b,job}=e.data;chain=chain.then(async()=>{try{postMessage({id,ok:b?(await boot(b),true):await scan(job)})}catch(x){postMessage({id,err:String(x?.message||x)})}})};
