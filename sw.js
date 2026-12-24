@@ -1,5 +1,5 @@
 /* 오프라인 담당: 저장해 둔 파일을 인터넷 없이 돌려준다. 앱을 고치면 SHELL 번호를 올린다 */
-const SHELL='ocr-shell-v7',ENGINE='ocr-engine-v2';
+const SHELL='ocr-shell-v8',ENGINE='ocr-engine-v2';
 const FILES=['./','index.html','scan.js','ocr.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 addEventListener('install',e=>e.waitUntil(caches.open(SHELL).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>skipWaiting())));
 addEventListener('activate',e=>e.waitUntil((async()=>{
@@ -13,8 +13,10 @@ const iso=r=>{if(!r||r.type==='opaque'||r.type==='opaqueredirect'||r.status===0)
 addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
   if(e.request.method!=='GET'||u.origin!==location.origin||!u.href.startsWith(registration.scope))return;
+  /* 출하 관리에서 연 창(?zy)은 출하 관리와 연결이 끊기지 않게 격리 머리글을 붙이지 않는다 */
+  const keep=e.request.mode==='navigate'&&u.searchParams.has('zy'),wrap=r=>keep?r:iso(r);
   e.respondWith((async()=>{
-    for(const n of[ENGINE,SHELL]){const r=await (await caches.open(n)).match(e.request,{ignoreSearch:true});if(r)return iso(r)}
-    return iso(await fetch(e.request));
+    for(const n of[ENGINE,SHELL]){const r=await (await caches.open(n)).match(e.request,{ignoreSearch:true});if(r)return wrap(r)}
+    return wrap(await fetch(e.request));
   })());
 });
