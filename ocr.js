@@ -1,8 +1,8 @@
 /* 글자 읽는 일꾼: PaddleOCR PP-OCRv5 한국어 모델(Apache-2.0)을 이 기기 안에서 돌린다.
    사진에서 글줄을 찾고(det) → 줄마다 반듯하게 잘라 → 글자를 읽는다(rec). */
 let det,rec,dict,ort_;
-const boot=async({ort:o,wasm,detUrl,recUrl,ymlUrl})=>{
-  importScripts(o);ort_=self.ort;ort_.env.wasm.wasmPaths=wasm;ort_.env.wasm.numThreads=1;ort_.env.logLevel='error';
+const boot=async({ort:o,wasm,detUrl,recUrl,ymlUrl,threads=1})=>{
+  importScripts(o);ort_=self.ort;ort_.env.wasm.wasmPaths=wasm;ort_.env.wasm.numThreads=threads;ort_.env.logLevel='error';
   const get=async u=>{const r=await fetch(u);if(!r.ok)throw Error(u+' '+r.status);return r},opt={executionProviders:['wasm'],graphOptimizationLevel:'all'};
   const yml=await(await get(ymlUrl)).text(),list=[];let on=false;
   for(const l of yml.split('\n')){if(/^\s*character_dict:/.test(l)){on=true;continue}if(!on)continue;const m=/^\s*- (.*)$/.exec(l.replace(/\r$/,''));if(!m)break;let c=m[1];if(c.length>2&&c[0]==="'"&&c.endsWith("'"))c=c.slice(1,-1).replace(/''/g,"'");else if(c.length>2&&c[0]==='"')c=JSON.parse(c);list.push(c)}
@@ -41,9 +41,9 @@ const find=async(im,side)=>{
   }
   return res;
 };
-const read=async(im,b)=>{
-  let{w,h,a}=b;if(h>w*2.5){[w,h]=[h,w];a-=Math.PI/2}
-  const H=48,cw=Math.max(8,Math.min(3200,Math.round(H*w/h))),W=Math.max(320,Math.ceil(cw/8)*8),n=W*H,t=new Float32Array(3*n);
+const read=async(im,b,turn=0)=>{
+  let{w,h,a}=b;if(turn===2)a+=Math.PI;else if(turn||h>w*2.5){[w,h]=[h,w];a-=Math.PI/2*(turn===1?1:turn===3?-1:1)}
+  const H=48,cw=Math.max(8,Math.min(3200,Math.round(H*w/h))),W=Math.max(160,Math.ceil(cw/8)*8),n=W*H,t=new Float32Array(3*n);
   crop(im,b.cx,b.cy,a,w,h,cw,H,(i,r,g,bl)=>{const j=(i/cw|0)*W+i%cw;t[j]=bl/127.5-1;t[n+j]=g/127.5-1;t[2*n+j]=r/127.5-1});
   const o=(await rec.run({[rec.inputNames[0]]:new ort_.Tensor('float32',t,[1,3,H,W])}))[rec.outputNames[0]],[,T,C]=o.dims,d=o.data;
   if(C!==dict.length)throw Error('dict '+C+' '+dict.length);
@@ -61,8 +61,16 @@ const lay=(L,cols)=>{
   const split=(G,d)=>{if(G.length<4||d>3)return rows(G);const S=[...G].sort((p,q)=>(p.x-p.w/2)-(q.x-q.w/2));let e=-1e9,best=null;const h=G.map(l=>l.h).sort((x,y)=>x-y)[G.length>>1];S.forEach((l,i)=>{const g=l.x-l.w/2-e;if(i>1&&i<S.length-1&&g>.4*h&&(!best||g>best.g))best={g,i};e=Math.max(e,l.x+l.w/2)});return best?split(S.slice(0,best.i),d+1)+'\n\n'+split(S.slice(best.i),d+1):rows(G)};
   return split(B,0);
 };
-const scan=async({im,side=1280,cols})=>{
+/* 옆으로 눕거나 뒤집힌 사진인지: 긴 글줄 몇 개를 두 방향으로 읽어 더 자신 있는 쪽을 고른다. 시계 방향으로 몇 번 돌릴지 돌려준다 */
+const facing=async(im,B)=>{
+  const big=B.filter(b=>Math.max(b.w,b.h)>2.5*Math.min(b.w,b.h)).sort((a,b)=>Math.max(b.w,b.h)-Math.max(a.w,a.h)),tall=big.filter(b=>b.h>b.w);
+  if(big.length<2)return 0;const side=tall.length>big.length*.6,S=(side?tall:big.filter(b=>b.w>=b.h)).slice(0,4),avg=async t=>{let s=0;for(const b of S){const l=await read(im,b,t);s+=l.score*Math.min(1,l.ch.length/3)}return s/S.length};
+  if(side){const a=await avg(1),b=await avg(3);return a>b?1:3}
+  const a=await avg(0);if(a>.9)return 0;return await avg(2)>a+.1?2:0;
+};
+const scan=async({im,side=1280,cols,turned})=>{
   const B=await find(im,side),L=[];
+  if(!turned){const t=await facing(im,B);if(t)return{turn:t}}
   for(let i=0;i<B.length;i++){const l=await read(im,B[i]);if(l.text&&l.score>.5)L.push(l);postMessage({progress:(i+1)/B.length})}
   const low=new Set();for(const l of L){let w='',m=1;for(const[c,v]of[...l.ch,[' ',1]]){if(c===' '){if(w&&m<.75)low.add(w);w='';m=1}else{w+=c;m=Math.min(m,v)}}}
   return{text:lay(L,cols),low:[...low].slice(0,20),n:B.length};

@@ -35,7 +35,7 @@ const Scan={
     const l=[0,1,2,3].map(line);if(!l.some(v=>v.f))return null;
     const X=([[a,b],[c,e]],[[f,g],[i,j]])=>{const D=(a-c)*(g-j)-(b-e)*(f-i),p=a*e-b*c,q=f*j-g*i;return[(p*(f-i)-(a-c)*q)/D,(p*(g-j)-(b-e)*q)/D]};
     const q=[X(l[0].p,l[3].p),X(l[0].p,l[1].p),X(l[2].p,l[1].p),X(l[2].p,l[3].p)].map(([x,y])=>[Math.min(1,Math.max(0,x/(w-1))),Math.min(1,Math.max(0,y/(h-1)))]);
-    return q.flat().every(Number.isFinite)&&this.ok(q)?q:null;
+    q.sides=l.filter(v=>v.f).length;return q.flat().every(Number.isFinite)&&this.ok(q)?q:null;
   },
   ok(q){let s=0;for(let i=0;i<4;i++){const a=q[i],b=q[(i+1)%4],c=q[(i+2)%4],z=(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);if(!z)return false;if(s&&Math.sign(z)!==s)return false;s=Math.sign(z)}return true},
   /* 네 점을 직사각형으로 펴기 */
