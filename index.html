@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>글자 스캐너 오프라인</title>
+<meta name="theme-color" content="#0f4c4e">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="글자 스캐너">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#10282a;--soft:#e4f0ee;--mute:#4b6365;--line:#9db7b5;--stage:#0f4c4e;--hot:#ff6b4a}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1f1f;--ink:#e9f3f1;--soft:#17383a;--mute:#a5bdbb;--line:#3f6365}}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",sans-serif;overflow-x:clip;word-break:keep-all}
+button,.btn{font:inherit;font-weight:500;min-height:46px;padding:8px 16px;border-radius:10px;border:1px solid var(--line);background:none;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+button:disabled,input:disabled+.btn{opacity:.45;cursor:default}
+:focus-visible,input:focus-visible+.btn{outline:3px solid var(--hot);outline-offset:2px}
+.hot{background:var(--hot);border-color:var(--hot);color:#2a0d05;font-weight:700}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+#stage{background:var(--stage);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 16px 20px}
+#stage>*{max-width:760px;margin-inline:auto}
+#top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px}
+h1{font-size:30px;line-height:1.1;margin:0}#net{font-size:14px;color:#d3e8e6;text-align:end}
+#setup{background:#fff;color:#10282a;border-radius:12px;padding:16px;margin-bottom:14px}
+#setup p{margin:0 0 10px}#setup .bar{height:10px;border-radius:5px;background:#cfe3e0;overflow:hidden;margin-bottom:10px}#fill{height:100%;width:0;background:var(--hot)}
+#setup button{border-color:var(--hot);width:100%}
+#view{position:relative;display:flex;align-items:center;justify-content:center;min-height:min(44vh,360px);padding:20px;text-align:center;margin-bottom:14px}
+#view::before{content:"";position:absolute;inset:0;pointer-events:none;border:4px solid #fff;-webkit-mask:conic-gradient(#000 0 0) 0 0/36px 36px,conic-gradient(#000 0 0) 100% 0/36px 36px,conic-gradient(#000 0 0) 0 100%/36px 36px,conic-gradient(#000 0 0) 100% 100%/36px 36px;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+#empty p{margin:0;max-width:26em}#empty b{font-size:21px;display:block;margin-bottom:4px}
+#pic{position:relative;line-height:0}#cv{max-width:100%;max-height:56vh;width:auto;height:auto}
+#pic svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.dot{position:absolute;width:48px;height:48px;min-height:0;margin:-24px 0 0 -24px;padding:0;border:0!important;touch-action:none;cursor:grab}
+.dot::after{content:"";width:22px;height:22px;border-radius:50%;background:var(--hot);border:3px solid #fff;box-shadow:0 1px 4px #0008}
+#stage .btn,#tools button{border-color:#8fbab9}#stage .hot{border-color:var(--hot)}
+.big{flex:1 1 150px;min-height:54px!important}#tools{margin-top:10px}#tools button{flex:1 1 130px}
+#hint{margin:10px auto 0;font-size:14px;color:#d3e8e6}
+main{max-width:792px;margin:auto;padding:20px 16px calc(48px + env(safe-area-inset-bottom))}
+fieldset{border:0;padding:0;margin:0 0 6px;display:flex;gap:8px;flex-wrap:wrap}
+legend{font-weight:700;padding:0;margin-bottom:6px}fieldset .btn{flex:1 1 90px;padding-inline:8px}
+input:checked+.btn{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px}.chk input{width:22px;height:22px;accent-color:var(--hot);flex:none;margin:0}
+#go,#stop{width:100%;min-height:56px;font-size:18px;margin-top:6px}
+#msg{min-height:1.6em;margin:10px 0;font-weight:500}
+h2{font-size:21px;margin:22px 0 8px}
+textarea{width:100%;min-height:240px;font:inherit;line-height:1.7;padding:14px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:inherit;resize:vertical}
+#acts{margin-top:8px}#acts button{flex:1 1 90px}
+#low{margin-top:12px}#low p{margin:0 0 6px}#low button{min-height:40px;padding:4px 12px;border-color:var(--hot)}
+summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:500;text-decoration:underline;text-underline-offset:4px}
+#fixed{max-width:100%;border:1px solid var(--line);display:block}
+#hist{list-style:none;margin:0;padding:0}#hist li{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line)}
+#hist .open{flex:1;border:0;display:block;text-align:start;padding:10px 0;border-radius:0}
+#hist .open span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hist small,.note{color:var(--mute);font-size:14px;font-weight:400}
+</style></head><body>
+<section id="stage">
+<div id="top"><h1>글자 스캐너</h1><span id="net" role="status">확인 중</span></div>
+<div id="setup" hidden><p id="setupText"></p><div class="bar" id="bar" hidden><div id="fill"></div></div><button class="hot" id="get">오프라인 준비하기</button></div>
+<div id="view">
+<div id="empty"><p><b>읽을 문서를 찍어 주세요</b>문서 네 모서리가 모두 보이게, 바닥보다 밝은 종이를 화면에 꽉 차게 찍어 주세요. 찍으면 바로 읽습니다.</p></div>
+<div id="pic" hidden><canvas id="cv"></canvas><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path id="shade" fill="#06282a99" fill-rule="evenodd"/><path id="edge" fill="none" stroke="#ff6b4a" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg></div>
+</div>
+<div class="row">
+<input class="vh" type="file" id="cam" accept="image/*" capture="environment"><label class="btn big hot" id="camL" for="cam">카메라로 찍기</label>
+<input class="vh" type="file" id="alb" accept="image/*"><label class="btn big" for="alb">사진 고르기</label>
+</div>
+<div class="row" id="tools" hidden><button id="rot">오른쪽으로 돌리기</button><button id="auto">모서리 찾기</button><button id="full">사진 전체</button></div>
+<p id="hint" hidden>읽은 범위가 어긋났으면 주황색 점을 끌어 맞추고 다시 읽기를 누르세요.</p>
+</section>
+<main>
+<fieldset><legend>글 배치</legend>
+<input class="vh" type="radio" name="psm" id="p4" value="4" checked><label class="btn" for="p4">일반 문서</label>
+<input class="vh" type="radio" name="psm" id="p3" value="3"><label class="btn" for="p3">여러 단</label>
+<input class="vh" type="radio" name="psm" id="p11" value="11"><label class="btn" for="p11">흩어진 글자</label></fieldset>
+<label class="chk"><input type="checkbox" id="inv">어두운 바탕에 밝은 글자</label>
+<button class="hot" id="go" disabled>다시 읽기</button><button id="stop" hidden>중지</button>
+<p id="msg" role="status"></p>
+<h2><label for="out">읽은 내용</label></h2>
+<textarea id="out" placeholder="읽은 글자가 여기에 나타납니다. 틀린 곳은 바로 고칠 수 있습니다." spellcheck="false"></textarea>
+<div class="row" id="acts"><button id="copy">복사</button><button id="save">파일로 저장</button><button id="share" hidden>공유</button><button id="clear">지우기</button></div>
+<div id="low" hidden><p>틀렸을 수 있는 글자입니다. 누르면 그 위치로 갑니다.</p><div class="row" id="lows"></div></div>
+<details id="det" hidden><summary>보정된 사진 보기</summary><canvas id="fixed"></canvas></details>
+<h2>최근 기록</h2><ul id="hist"></ul>
+<p class="note">사진과 글자는 이 휴대폰 밖으로 나가지 않습니다. 기록은 글자만 최대 30개 남습니다.</p>
+</main>
+<script src="scan.js"></script>
+<script>
+{
+/* 엔진: 처음 한 번만 받아 휴대폰에 저장한다 */
+const CDN=['https://cdn.jsdelivr.net/npm/','https://unpkg.com/'],CORE='tesseract.js-core@5.1.1/',LIB='tesseract.js@5.1.1/dist/';
+const FILES=[['tesseract.min.js',LIB],['worker.min.js',LIB],['tesseract-core-simd-lstm.wasm.js',CORE],['tesseract-core-lstm.wasm.js',CORE],['kor.traineddata.gz'],['eng.traineddata.gz']];
+const $=i=>document.getElementById(i),cv=$('cv'),cx=cv.getContext('2d',{willReadFrequently:true}),out=$('out'),abs=f=>new URL(f,location.href).href;
+const FULL=()=>[[0,0],[1,0],[1,1],[0,1]];
+let warn='',quad=FULL(),ready=false,busy=null,worker=null,cur=null,onProg=null,loadNo=0;
+const say=t=>$('msg').textContent=t,has=()=>!$('pic').hidden;
+const sync=()=>{
+  const b=!!busy,e=!out.value;$('go').hidden=b;$('stop').hidden=!b;$('go').disabled=!has()||!ready;
+  for(const i of['cam','alb','rot','auto','full'])$(i).disabled=b;
+  for(const i of['copy','save','share','clear'])$(i).disabled=b||e;
+  out.readOnly=b;for(const d of dots)d.disabled=b;
+};
+const net=()=>$('net').textContent=ready?(navigator.onLine?'오프라인 준비됨':'오프라인 사용 중'):'준비 필요';
+addEventListener('online',net);addEventListener('offline',net);
+const grab=async(cache,name,dir,add)=>{
+  let err;
+  for(const u of dir?CDN.map(c=>c+dir+name):[abs(name)])try{
+    const r=await fetch(u);if(!r.ok)throw Error(r.status);
+    const parts=[];if(r.body?.getReader){const rd=r.body.getReader();for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);add(value.length)}}else parts.push(await r.arrayBuffer());
+    await cache.put(abs(name),new Response(new Blob(parts),{headers:{'Content-Type':name.endsWith('.js')?'text/javascript':'application/octet-stream'}}));return;
+  }catch(e){err=e}
+  throw err;
+};
+const missing=async()=>{const c=await caches.open('ocr-engine-v1'),m=[];for(const f of FILES)if(!await c.match(abs(f[0])))m.push(f);return m};
+const setup=(t,b)=>{$('setup').hidden=false;$('setupText').textContent=t;$('get').hidden=!b;if(b)$('get').textContent=b};
+const control=()=>navigator.serviceWorker.controller?Promise.resolve():new Promise((ok,no)=>{navigator.serviceWorker.addEventListener('controllerchange',()=>ok(),{once:true});setTimeout(()=>no(Error('control')),8000)});
+$('get').onclick=async()=>{
+  setup('처음 한 번만 엔진을 받습니다. 끝나면 인터넷 없이 쓸 수 있습니다.');$('bar').hidden=false;
+  try{
+    const c=await caches.open('ocr-engine-v1'),m=await missing();let got=0,n=0;
+    for(const f of m){await grab(c,f[0],f[1],v=>{got+=v;$('setupText').textContent=`처음 한 번만 엔진을 받습니다. ${n+1}/${m.length}번째 파일, ${(got/1e6).toFixed(1)}MB 받음`});n++;$('fill').style.width=n/m.length*100+'%'}
+    navigator.storage?.persist?.().catch(()=>{});await finish();
+  }catch(e){$('bar').hidden=true;setup(navigator.onLine?'엔진을 받지 못했습니다. 잠시 뒤 다시 눌러 주세요. 받은 파일은 이어서 씁니다.':'인터넷에 연결한 뒤 다시 눌러 주세요. 처음 한 번만 필요합니다.','다시 받기')}
+};
+const finish=async()=>{await control();ready=true;$('setup').hidden=true;net();sync();if(has())$('go').click();else say('준비가 끝났습니다. 이제 인터넷 없이도 읽을 수 있습니다.');engine().catch(()=>{})};
+(async()=>{
+  if(!('serviceWorker'in navigator)||!self.caches){setup('이 화면에서는 오프라인으로 쓸 수 없습니다. https로 시작하는 주소로 열어 주세요. 파일을 직접 열면 작동하지 않습니다.');$('net').textContent='사용 불가';return}
+  try{
+    await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;
+    if((await missing()).length){net();$('get').click()}else await finish();
+  }catch(e){setup('준비하지 못했습니다. 페이지를 새로 열어 주세요. 시크릿 모드에서는 작동하지 않을 수 있습니다.');$('net').textContent='준비 실패'}
+})();
+let booting=null;
+const engine=()=>worker?Promise.resolve(worker):booting||(booting=boot().finally(()=>booting=null));
+const boot=async()=>{
+  if(!self.Tesseract)await new Promise((ok,no)=>{const s=document.createElement('script');s.src=abs('tesseract.min.js');s.onload=ok;s.onerror=()=>no(Error('script'));document.head.append(s)});
+  const here=abs('.').replace(/\/$/,'');
+  return worker=await Tesseract.createWorker('kor+eng',1,{workerPath:abs('worker.min.js'),corePath:here,langPath:here,workerBlobURL:false,cacheMethod:'none',logger:m=>onProg?.(m),errorHandler:e=>console.error(e)});
+};
+/* 모서리 점 */
+const dots=['왼쪽 위','오른쪽 위','오른쪽 아래','왼쪽 아래'].map((n,i)=>{
+  const b=document.createElement('button');b.className='dot';b.setAttribute('aria-label',n+' 모서리');let on=false;
+  const put=(x,y)=>{const q=quad.map(p=>[...p]);q[i]=[Math.min(1,Math.max(0,x)),Math.min(1,Math.max(0,y))];if(Scan.ok(q)&&q.every((p,j)=>Math.hypot(p[0]-q[(j+1)%4][0],p[1]-q[(j+1)%4][1])>.04)){quad=q;drawQuad()}};
+  b.onpointerdown=e=>{on=true;b.setPointerCapture(e.pointerId);e.preventDefault()};
+  b.onpointermove=e=>{if(!on||busy)return;const r=cv.getBoundingClientRect();put((e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height)};
+  b.onpointerup=b.onpointercancel=()=>on=false;
+  b.onkeydown=e=>{const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(d&&!busy){e.preventDefault();put(quad[i][0]+d[0]*.01,quad[i][1]+d[1]*.01)}};
+  $('pic').append(b);return b;
+});
+const drawQuad=()=>{const p='M'+quad.map(q=>q[0]*100+' '+q[1]*100).join('L')+'Z';$('edge').setAttribute('d',p);$('shade').setAttribute('d','M0 0H100V100H0Z'+p);dots.forEach((d,i)=>{d.style.left=quad[i][0]*100+'%';d.style.top=quad[i][1]*100+'%'})};
+const find=()=>{const q=Scan.corners(cv);quad=q||FULL();drawQuad();return!!q};
+const load=file=>{
+  if(!file||busy)return;const no=++loadNo,url=URL.createObjectURL(file),im=new Image();say('사진을 여는 중입니다.');
+  im.onload=()=>{
+    URL.revokeObjectURL(url);if(no!==loadNo||busy)return;const k=Math.min(1,3000/Math.max(im.naturalWidth,im.naturalHeight));
+    cv.width=Math.round(im.naturalWidth*k)||1;cv.height=Math.round(im.naturalHeight*k)||1;cx.imageSmoothingQuality='high';cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(im,0,0,cv.width,cv.height);
+    $('empty').hidden=true;$('pic').hidden=$('tools').hidden=$('hint').hidden=false;$('camL').textContent='다시 찍기';
+    const f=find(),s=document.createElement('canvas'),z=Math.min(1,1000/Math.max(cv.width,cv.height));s.width=Math.max(8,cv.width*z);s.height=Math.max(8,cv.height*z);s.getContext('2d').drawImage(cv,0,0,s.width,s.height);
+    warn=Scan.sharp(Scan.gray(s))<60?'사진이 흐릿합니다. 다시 찍으면 더 정확합니다. ':f?'':'문서 모서리를 못 찾아 사진 전체를 읽었습니다. ';sync();if(ready)$('go').click();else say('엔진 준비가 끝나면 바로 읽습니다.');
+  };
+  im.onerror=()=>{URL.revokeObjectURL(url);if(no===loadNo)say('이 사진은 열 수 없습니다. JPG나 PNG 사진으로 골라 주세요.')};im.src=url;
+};
+for(const i of['cam','alb'])$(i).onchange=e=>{load(e.target.files[0]);e.target.value=''};
+$('rot').onclick=()=>{const t=document.createElement('canvas');t.width=cv.width;t.height=cv.height;t.getContext('2d').drawImage(cv,0,0);cv.width=t.height;cv.height=t.width;cx.save();cx.translate(cv.width,0);cx.rotate(Math.PI/2);cx.drawImage(t,0,0);cx.restore();quad=[quad[3],quad[0],quad[1],quad[2]].map(([x,y])=>[1-y,x]);drawQuad()};
+$('auto').onclick=()=>say(find()?'문서 모서리를 찾았습니다.':'모서리를 찾지 못했습니다. 점을 직접 옮겨 주세요.');
+$('full').onclick=()=>{quad=FULL();drawQuad();say('사진 전체를 읽습니다.')};
+/* 읽기 */
+const zero=l=>l.replace(/(\d[,.]?)[Oo](?=[\dOo,.]|$|\s|원|개)/g,(_,a)=>a+'0');
+const tidy=t=>t.split('\n').map(l=>zero(zero(l)).replace(/\s+$/,'')).join('\n').replace(/\n{3,}/g,'\n\n').trim();
+const lows=tsv=>{const s=new Set();for(const l of(tsv||'').split('\n')){const c=l.split('\t');if(c[0]==='5'&&+c[10]<60&&/[\p{L}\p{N}]/u.test(c[11]||''))s.add(tidy(c[11]))}return[...s].slice(0,20)};
+const showLow=a=>{$('low').hidden=!a.length;$('lows').replaceChildren(...a.map(w=>{const b=document.createElement('button');b.textContent=w;b.onclick=()=>{const i=out.value.indexOf(w);if(i<0){b.remove();return}out.focus();out.setSelectionRange(i,i+w.length)};return b}))};
+$('go').onclick=async()=>{
+  if(busy||!has()||!ready)return;const me=busy={};sync();showLow([]);
+  let stopped;const halt=new Promise((_,no)=>stopped=()=>no(Error('stop')));halt.catch(()=>{});me.stop=stopped;
+  try{
+    say('사진을 보정하는 중입니다.');await new Promise(r=>setTimeout(r,40));
+    const c=Scan.prepare(cv,quad,$('inv').checked),f=$('fixed');f.width=c.width;f.height=c.height;f.getContext('2d').drawImage(c,0,0);$('det').hidden=false;
+    const blob=await new Promise(r=>c.toBlob(r,'image/png'));say('엔진을 켜는 중입니다.');
+    onProg=m=>{if(busy===me&&m.status==='recognizing text')say(`글자를 읽는 중입니다. ${Math.round(m.progress*100)}%`)};
+    const start=engine();start.catch(()=>{});const w=await Promise.race([start,halt]);
+    await w.setParameters({tessedit_pageseg_mode:document.querySelector('[name=psm]:checked').value,preserve_interword_spaces:'1',user_defined_dpi:'300'});
+    const {data}=await Promise.race([w.recognize(blob),halt]),text=tidy(data.text||'');
+    if(!text)say('글자를 찾지 못했습니다. 모서리 점과 글 배치를 확인하거나 더 가까이 찍어 주세요.');
+    else{const l=lows(data.tsv);out.value=text;cur=Date.now();hist=[{id:cur,text},...hist].slice(0,30);store();drawHist();showLow(l);say(warn+(l.length?'다 읽었습니다. 아래 표시된 글자를 확인해 주세요.':'다 읽었습니다. 숫자와 이름은 원본과 비교해 주세요.'))}
+  }catch(e){
+    const w=worker;worker=null;w?.terminate?.().catch?.(()=>{});
+    if(e?.message==='stop')say('중지했습니다.');else{console.error(e);say('읽지 못했습니다. 앱을 닫았다 다시 열어 주세요. 계속되면 사진 크기를 줄여 보세요.')}
+  }finally{onProg=null;busy=null;warn='';sync()}
+};
+$('stop').onclick=()=>busy?.stop();
+/* 결과와 기록 */
+let hist=[];const KEY='ocr-offline-history-v1';
+try{const h=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(h))hist=h.filter(x=>x&&typeof x.text==='string')}catch{}
+const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(hist))}catch{}};
+const drawHist=()=>{
+  if(!hist.length){const li=document.createElement('li');li.className='note';li.style.padding='10px 0';li.textContent='아직 읽은 글자가 없습니다.';$('hist').replaceChildren(li);return}
+  $('hist').replaceChildren(...hist.map(h=>{const li=document.createElement('li'),o=document.createElement('button'),s=document.createElement('span'),t=document.createElement('small'),d=document.createElement('button');
+    o.className='open';s.textContent=h.text.replace(/\s+/g,' ').slice(0,120);t.textContent=new Date(h.id).toLocaleString('ko-KR',{month:'long',day:'numeric',hour:'numeric',minute:'2-digit'});o.append(s,t);
+    o.onclick=()=>{if(busy)return;cur=h.id;out.value=h.text;showLow([]);say('기록을 불러왔습니다.');sync();out.scrollIntoView({block:'center'})};
+    d.textContent='삭제';d.setAttribute('aria-label','이 기록 삭제');d.onclick=()=>{hist=hist.filter(x=>x!==h);store();drawHist()};li.append(o,d);return li}));
+};
+out.oninput=()=>{const h=hist.find(x=>x.id===cur);if(h&&out.value.trim()){h.text=out.value;store();drawHist()}sync()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(out.value);say('복사했습니다.')}catch{out.focus();out.select();say('글자를 모두 선택했습니다. 길게 눌러 복사해 주세요.')}};
+$('save').onclick=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0'),a=document.createElement('a'),u=URL.createObjectURL(new Blob(['\ufeff'+out.value],{type:'text/plain'}));a.href=u;a.download=`스캔_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.txt`;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)};
+$('share').hidden=!navigator.share;$('share').onclick=()=>navigator.share({text:out.value}).catch(()=>{});
+$('clear').onclick=()=>{out.value='';cur=null;showLow([]);say('');sync()};
+drawHist();sync();
+}
+</script></body></html>
