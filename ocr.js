@@ -73,7 +73,7 @@ const scan=async({im,side=1280,cols,turned})=>{
   if(!turned){const t=await facing(im,B);if(t)return{turn:t}}
   for(let i=0;i<B.length;i++){const l=await read(im,B[i]);if(l.text&&l.score>.5)L.push(l);postMessage({progress:(i+1)/B.length})}
   const low=new Set();for(const l of L){let w='',m=1;for(const[c,v]of[...l.ch,[' ',1]]){if(c===' '){if(w&&m<.75)low.add(w);w='';m=1}else{w+=c;m=Math.min(m,v)}}}
-  return{text:lay(L,cols),low:[...low].slice(0,20),n:B.length};
+  return{boxes:L.map(({cx,cy,w,h,a})=>({cx,cy,w,h,a})),text:lay(L,cols),low:[...low].slice(0,20),n:B.length};
 };
 let chain=Promise.resolve();
-onmessage=e=>{const{id,boot:b,job}=e.data;chain=chain.then(async()=>{try{postMessage({id,ok:b?(await boot(b),true):await scan(job)})}catch(x){postMessage({id,err:String(x?.message||x)})}})};
+onmessage=e=>{const{id,boot:b,job,find:f}=e.data;chain=chain.then(async()=>{try{postMessage({id,ok:b?(await boot(b),true):f?await find(f.im,f.side):await scan(job)})}catch(x){postMessage({id,err:String(x?.message||x)})}})};

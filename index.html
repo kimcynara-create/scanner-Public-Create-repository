@@ -50,18 +50,28 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 #hist .open{flex:1;border:0;display:block;text-align:start;padding:10px 0;border-radius:0}
 #hist .open span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #hist small,.note{color:var(--mute);font-size:14px;font-weight:400}
+#shot{max-width:100%;max-height:60vh;width:auto;height:auto;background:#fff}
+#live{position:fixed;inset:0;z-index:9;background:#06282a;color:#fff;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#frame{flex:1;min-height:0;position:relative;overflow:hidden}
+#frame video,#frame canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#tip{margin:0;padding:12px 16px;text-align:center;font-weight:500;min-height:50px}
+#bar2{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:6px 16px 20px}
+#bar2 button{border-color:#8fbab9;justify-self:start}
+#snap{width:78px;height:78px;border-radius:50%;border:5px solid #fff!important;background:var(--hot);box-shadow:inset 0 0 0 4px #06282a}
 </style></head><body>
 <section id="stage">
 <div id="top"><h1>글자 스캐너</h1><span id="net" role="status">확인 중</span></div>
 <div id="setup" hidden><p id="setupText"></p><div class="bar" id="bar" hidden><div id="fill"></div></div><button class="hot" id="get">오프라인 준비하기</button></div>
 <div id="view">
-<div id="empty"><p><b>읽을 문서를 찍어 주세요</b>문서 네 모서리가 모두 보이게, 바닥보다 밝은 종이를 화면에 꽉 차게 찍어 주세요. 찍으면 바로 읽습니다.</p></div>
+<div id="empty"><p><b>읽을 문서를 찍어 주세요</b>카메라가 글씨를 찾아 표시하고, 찍으면 글씨만 남깁니다.</p></div>
+<canvas id="shot" role="img" aria-label="글씨만 남긴 사진" hidden></canvas>
 <div id="pic" hidden><canvas id="cv"></canvas><svg viewBox="0 0 100 100" preserveAspectRatio="none"><path id="shade" fill="#06282a99" fill-rule="evenodd"/><path id="edge" fill="none" stroke="#ff6b4a" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg></div>
 </div>
 <div class="row">
-<input class="vh" type="file" id="cam" accept="image/*" capture="environment"><label class="btn big hot" id="camL" for="cam">카메라로 찍기</label>
+<button class="big hot" id="camL">카메라로 찍기</button>
 <input class="vh" type="file" id="alb" accept="image/*"><label class="btn big" for="alb">사진 고르기</label>
 </div>
+<div class="row" id="shotTools" style="margin-top:10px" hidden><button class="big" id="keepPic">글씨 사진 저장</button><button class="big" id="edit">범위 고치기</button></div>
 <div class="row" id="tools" hidden><button id="rot">오른쪽으로 돌리기</button><button id="auto">모서리 찾기</button><button id="full">사진 전체</button></div>
 <p id="hint" hidden>읽은 범위가 어긋났으면 주황색 점을 끌어 맞추고 다시 읽기를 누르세요.</p>
 </section>
@@ -76,11 +86,15 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 <textarea id="out" placeholder="읽은 글자가 여기에 나타납니다. 틀린 곳은 바로 고칠 수 있습니다." spellcheck="false"></textarea>
 <div class="row" id="acts"><button id="copy">복사</button><button id="save">파일로 저장</button><button id="share" hidden>공유</button><button id="clear">지우기</button></div>
 <div id="low" hidden><p>틀렸을 수 있는 글자입니다. 누르면 그 위치로 갑니다.</p><div class="row" id="lows"></div></div>
-<details id="det" hidden><summary>보정된 사진 보기</summary><canvas id="fixed"></canvas></details>
-<p style="margin:16px 0 0"><button id="demo" disabled>시험 문서로 확인해 보기</button></p>
+<div class="row" style="margin-top:16px"><button id="demo" disabled>시험 문서로 확인해 보기</button><input class="vh" type="file" id="cam" accept="image/*" capture="environment"><label class="btn" for="cam">휴대폰 기본 카메라로 찍기</label></div>
 <h2>최근 기록</h2><ul id="hist"></ul>
 <p class="note">사진과 글자는 이 휴대폰 밖으로 나가지 않습니다. 기록은 글자만 최대 30개 남습니다.</p>
 </main>
+<div id="live" role="dialog" aria-modal="true" aria-label="글씨 찍기" hidden>
+<p id="tip" role="status">카메라를 여는 중입니다.</p>
+<div id="frame"><video id="vid" playsinline muted autoplay></video><canvas id="marks"></canvas></div>
+<div id="bar2"><button id="shut">닫기</button><button id="snap" aria-label="찍기"></button><span></span></div>
+</div>
 <script src="scan.js"></script>
 <script>
 {
@@ -89,11 +103,13 @@ const ORT='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/',ORT2='http
 const FILES=[['ort.wasm.min.js',49026,ORT+'ort.wasm.min.js',ORT2+'ort.wasm.min.js'],['ort-wasm-simd-threaded.mjs',24618,ORT+'ort-wasm-simd-threaded.mjs',ORT2+'ort-wasm-simd-threaded.mjs'],['ort-wasm-simd-threaded.wasm',11246032,ORT+'ort-wasm-simd-threaded.wasm',ORT2+'ort-wasm-simd-threaded.wasm'],['det.onnx',4826518,DET+'inference.onnx'],['rec.yml',96039,REC+'inference.yml'],['rec.onnx',13418787,REC+'inference.onnx']],TOTAL=FILES.reduce((s,f)=>s+f[1],0);
 const $=i=>document.getElementById(i),cv=$('cv'),cx=cv.getContext('2d',{willReadFrequently:true}),out=$('out'),abs=f=>new URL(f,location.href).href;
 const FULL=()=>[[0,0],[1,0],[1,1],[0,1]];
-let warn='',quad=FULL(),ready=false,busy=null,worker=null,cur=null,onProg=null,loadNo=0;
-const say=t=>$('msg').textContent=t,has=()=>!$('pic').hidden;
+let photo=false,stream=null,warn='',quad=FULL(),ready=false,busy=null,worker=null,cur=null,onProg=null,loadNo=0;
+const say=t=>$('msg').textContent=t,has=()=>photo;
+/* 범위 고치기 화면과 글씨만 남긴 사진 화면을 오간다 */
+const mode=m=>{$('empty').hidden=true;$('pic').hidden=$('tools').hidden=$('hint').hidden=m!=='edit';$('shot').hidden=$('shotTools').hidden=m!=='shot'};
 const sync=()=>{
   const b=!!busy,e=!out.value;$('demo').disabled=b||!ready;$('go').hidden=b;$('stop').hidden=!b;$('go').disabled=!has()||!ready;
-  for(const i of['cam','alb','rot','auto','full'])$(i).disabled=b;
+  for(const i of['cam','camL','alb','rot','auto','full','edit','keepPic'])$(i).disabled=b;
   for(const i of['copy','save','share','clear'])$(i).disabled=b||e;
   out.readOnly=b;for(const d of dots)d.disabled=b;
 };
@@ -123,12 +139,12 @@ $('get').onclick=async()=>{
 };
 const finish=async()=>{await control();
   /* 여러 코어를 쓰려면 한 번 새로 열어야 한다 */
-  try{if(!self.crossOriginIsolated&&!has()&&!sessionStorage.getItem('iso')){sessionStorage.setItem('iso','1');location.reload();return}}catch{}
+  try{if(!self.crossOriginIsolated&&!has()&&!stream&&!sessionStorage.getItem('iso')){sessionStorage.setItem('iso','1');location.reload();return}}catch{}
   ready=true;$('setup').hidden=true;net();sync();if(has())$('go').click();else say('준비가 끝났습니다. 이제 인터넷 없이도 읽을 수 있습니다.');engine().catch(()=>{})};
 (async()=>{
   if(!('serviceWorker'in navigator)||!self.caches){setup('이 화면에서는 오프라인으로 쓸 수 없습니다. https로 시작하는 주소로 열어 주세요. 파일을 직접 열면 작동하지 않습니다.');$('net').textContent='사용 불가';return}
   try{
-    const had=!!navigator.serviceWorker.controller;if(had)navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!busy&&!has())location.reload()});
+    const had=!!navigator.serviceWorker.controller;if(had)navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!busy&&!has()&&!stream)location.reload()});
     await navigator.serviceWorker.register('sw.js');await navigator.serviceWorker.ready;
     if((await missing()).length){net();$('get').click()}else await finish();
   }catch(e){setup('준비하지 못했습니다. 페이지를 새로 열어 주세요. 시크릿 모드에서는 작동하지 않을 수 있습니다.');$('net').textContent='준비 실패'}
@@ -168,7 +184,7 @@ const load=file=>{
   im.onload=()=>{
     URL.revokeObjectURL(url);if(no!==loadNo||busy)return;const k=Math.min(1,3000/Math.max(im.naturalWidth,im.naturalHeight));
     cv.width=Math.round(im.naturalWidth*k)||1;cv.height=Math.round(im.naturalHeight*k)||1;cx.imageSmoothingQuality='high';cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(im,0,0,cv.width,cv.height);
-    $('empty').hidden=true;$('pic').hidden=$('tools').hidden=$('hint').hidden=false;$('camL').textContent='다시 찍기';
+    photo=true;mode('edit');$('camL').textContent='다시 찍기';
     const f=find(),s=document.createElement('canvas'),z=Math.min(1,1000/Math.max(cv.width,cv.height));s.width=Math.max(8,cv.width*z);s.height=Math.max(8,cv.height*z);s.getContext('2d').drawImage(cv,0,0,s.width,s.height);
     warn=Scan.sharp(Scan.gray(s))<60?'사진이 흐릿합니다. 다시 찍으면 더 정확합니다. ':'';sync();if(ready)$('go').click();else say('엔진 준비가 끝나면 바로 읽습니다.');
   };
@@ -188,23 +204,76 @@ $('go').onclick=async()=>{
   let stopped;const halt=new Promise((_,no)=>stopped=()=>no(Error('stop')));halt.catch(()=>{});me.stop=stopped;
   try{
     say('사진을 보정하는 중입니다.');await new Promise(r=>setTimeout(r,40));
-    const pic=()=>{const c=Scan.prepare(cv,quad,false),f=$('fixed');f.width=c.width;f.height=c.height;f.getContext('2d').drawImage(c,0,0);$('det').hidden=false;return c.getContext('2d').getImageData(0,0,c.width,c.height)};
+    let page;const pic=()=>{const c=page=Scan.prepare(cv,quad,false);return c.getContext('2d').getImageData(0,0,c.width,c.height)};
     let im=pic();if(!worker)say('엔진을 켜는 중입니다.');
     const start=engine();start.catch(()=>{});const w=await Promise.race([start,halt]);
     say('글자를 찾는 중입니다.');onProg=p=>{if(busy===me)say(`글자를 읽는 중입니다. ${Math.round(p*100)}%`)};
     const go=im=>Promise.race([w.call({job:{im,side:$('fine').checked?1920:1280,cols:$('l2').checked,turned:me.turned}},[im.data.buffer]),halt]);
     let d=await go(im);
     if(d.turn){me.turned=true;for(let i=0;i<d.turn;i++)turn();im=pic();d=await go(im)}
-    const text=tidy(d.text||'');
-    if(!text)say('글자를 찾지 못했습니다. 더 가까이, 밝은 곳에서 찍어 주세요.');
+    const text=tidy(d.text||'');if(text)only(page,d.boxes);
+    if(!text)mode('edit'),say('글자를 찾지 못했습니다. 더 가까이, 밝은 곳에서 찍어 주세요.');
     else{const l=[...new Set(d.low.map(tidy))].filter(x=>/[\p{L}\p{N}]/u.test(x));out.value=text;cur=Date.now();hist=[{id:cur,text},...hist].slice(0,30);store();drawHist();showLow(l);say(warn+(l.length?'다 읽었습니다. 아래 표시된 글자를 확인해 주세요.':'다 읽었습니다. 숫자와 이름은 원본과 비교해 주세요.'))}
   }catch(e){
     const w=worker;worker=null;w?.kill();engine().catch(()=>{});
     if(e?.message==='stop')say('중지했습니다.');else{console.error(e);say('읽지 못했습니다. 앱을 닫았다 다시 열어 주세요. 계속되면 사진 크기를 줄여 보세요.')}
   }finally{onProg=null;busy=null;warn='';sync()}
 };
-$('demo').onclick=()=>{const c=document.createElement('canvas');c.width=1300;c.height=1000;const x=c.getContext('2d');x.fillStyle='#4a4038';x.fillRect(0,0,1300,1000);x.translate(650,500);x.rotate(.05);x.fillStyle='#ece8e0';x.fillRect(-540,-410,1080,820);x.fillStyle='#333';x.font='30px "Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",sans-serif';['시험 문서','품목: 볼트 M8 수량 1,250개','담당자 연락 후 오전 10시까지 도착해 주세요.','합계 금액 3,487,500원 (부가세 별도)'].forEach((s,i)=>x.fillText(s,-450,-250+i*130));c.toBlob(load)};
+$('demo').onclick=()=>{const c=document.createElement('canvas');c.width=1300;c.height=1000;const x=c.getContext('2d');x.fillStyle='#4a4038';x.fillRect(0,0,1300,1000);x.translate(650,500);x.rotate(.05);x.fillStyle='#ece8e0';x.fillRect(-540,-410,1080,820);x.fillStyle='#333';x.font='30px "Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",sans-serif';['시험 문서','품목: 볼트 M8 수량 1,250개','담당자 연락 후 오전 10시까지 도착해 주세요.','합계 금액 3,487,500원 (부가세 별도)'].forEach((s,i)=>x.fillText(s,-450,-250+i*130));/* 글씨가 아닌 것들: 지워져야 정상 */x.fillStyle='#2f7d6b';x.beginPath();x.arc(380,-230,90,0,7);x.fill();x.fillStyle='#c98a3a';x.fillRect(290,60,170,220);x.strokeStyle='#777';x.lineWidth=3;x.strokeRect(-490,-340,980,690);c.toBlob(load)};
 $('stop').onclick=()=>busy?.stop();
+/* 글씨가 있는 자리만 옮겨 그리고 나머지는 흰색으로 비운다 */
+const only=(page,boxes)=>{
+  const P=boxes.map(b=>{const w=b.w/2+b.h*.12,h=b.h/2*1.08,c=Math.cos(b.a),s=Math.sin(b.a);return[[-w,-h],[w,-h],[w,h],[-w,h]].map(([x,y])=>[b.cx+x*c-y*s,b.cy+x*s+y*c])}),X=P.flat().map(p=>p[0]),Y=P.flat().map(p=>p[1]),m=24;
+  const x0=Math.floor(Math.max(0,Math.min(...X))),y0=Math.floor(Math.max(0,Math.min(...Y))),x1=Math.ceil(Math.min(page.width,Math.max(...X))),y1=Math.ceil(Math.min(page.height,Math.max(...Y)));
+  const o=$('shot');o.width=x1-x0+2*m;o.height=y1-y0+2*m;const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.save();g.translate(m-x0,m-y0);
+  g.beginPath();for(const q of P){q.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.closePath()}g.clip();g.drawImage(page,0,0);g.restore();mode('shot');
+};
+$('edit').onclick=()=>{mode('edit');say('주황색 점을 맞춘 뒤 다시 읽기를 누르세요.')};
+$('keepPic').onclick=()=>$('shot').toBlob(async b=>{
+  const name=stamp()+'.png',f=new File([b],name,{type:'image/png'});
+  if(/iPhone|iPad|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1&&navigator.canShare?.({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return}
+  down(b,name);say('글씨 사진을 저장했습니다.');
+},'image/png');
+/* 글씨를 찾아 주는 카메라 */
+const vid=$('vid'),marks=$('marks');
+const shutLive=()=>{stream?.getTracks().forEach(t=>t.stop());stream=null;vid.srcObject=null;$('live').hidden=true;document.body.style.overflow=''};
+const watch=async me=>{
+  const c=document.createElement('canvas'),x=c.getContext('2d',{willReadFrequently:true}),g=marks.getContext('2d');let miss=0;
+  while(stream===me){
+    if(!vid.videoWidth||!ready){$('tip').textContent=ready?'카메라를 여는 중입니다.':'엔진을 준비하는 중입니다. 지금 찍어도 됩니다.';await new Promise(r=>setTimeout(r,200));continue}
+    const k=Math.min(1,736/Math.max(vid.videoWidth,vid.videoHeight));c.width=Math.round(vid.videoWidth*k);c.height=Math.round(vid.videoHeight*k);x.drawImage(vid,0,0,c.width,c.height);
+    let B;try{const im=x.getImageData(0,0,c.width,c.height);B=await(await engine()).call({find:{im,side:736}},[im.data.buffer]);miss=0}catch(e){if(++miss>3)return;continue}
+    if(stream!==me)return;
+    marks.width=c.width;marks.height=c.height;g.fillStyle='#06282a8c';g.fillRect(0,0,c.width,c.height);g.globalCompositeOperation='destination-out';
+    const path=b=>{const w=b.w/2,h=b.h/2,p=Math.cos(b.a),s=Math.sin(b.a);g.beginPath();for(const[X,Y]of[[-w,-h],[w,-h],[w,h],[-w,h]])g.lineTo(b.cx+X*p-Y*s,b.cy+X*s+Y*p);g.closePath()};
+    for(const b of B){path(b);g.fill()}g.globalCompositeOperation='source-over';g.strokeStyle='#ff6b4a';g.lineWidth=2;for(const b of B){path(b);g.stroke()}
+    const H=B.map(b=>Math.min(b.w,b.h)/k).sort((p,q)=>p-q)[B.length>>1];
+    $('tip').textContent=!B.length?'글씨를 비춰 주세요.':H<30?'글씨가 작습니다. 조금 더 가까이 대 주세요.':'글씨를 찾았습니다. 흔들리지 않게 찍어 주세요.';
+    await new Promise(r=>setTimeout(r,80));
+  }
+};
+$('camL').onclick=async()=>{
+  if(busy||stream)return;
+  if(!navigator.mediaDevices?.getUserMedia){$('cam').click();return}
+  $('live').hidden=false;document.body.style.overflow='hidden';$('tip').textContent='카메라를 여는 중입니다.';marks.width=marks.width;$('snap').disabled=true;
+  try{
+    const m=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}}});
+    if($('live').hidden){m.getTracks().forEach(t=>t.stop());return}
+    stream=m;vid.srcObject=m;await vid.play().catch(()=>{});m.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});$('snap').disabled=false;$('snap').focus();watch(m);
+  }catch(e){shutLive();say(e?.name==='NotAllowedError'?'카메라 사용이 막혀 있습니다. 브라우저에서 이 사이트의 카메라를 허용하거나, 아래 휴대폰 기본 카메라로 찍기를 누르세요.':'카메라를 열지 못했습니다. 아래 휴대폰 기본 카메라로 찍기를 누르세요.')}
+};
+$('snap').onclick=async()=>{
+  const me=stream;if(!me||!vid.videoWidth)return;$('snap').disabled=true;
+  const c=document.createElement('canvas');c.width=vid.videoWidth;c.height=vid.videoHeight;c.getContext('2d').drawImage(vid,0,0);
+  let b=null;
+  /* 안드로이드는 화면보다 선명한 정지 사진을 따로 찍을 수 있다 */
+  if(self.ImageCapture&&Math.max(c.width,c.height)<3000)try{$('tip').textContent='찍는 중입니다. 잠시 움직이지 마세요.';b=await Promise.race([new ImageCapture(me.getVideoTracks()[0]).takePhoto(),new Promise(r=>setTimeout(()=>r(null),3500))])}catch{}
+  if(stream!==me)return;
+  if(!b||b.size<20000)b=await new Promise(r=>c.toBlob(r,'image/jpeg',.95));
+  shutLive();load(b);
+};
+$('shut').onclick=shutLive;addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('live').hidden)shutLive()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)shutLive()});
 /* 결과와 기록 */
 let hist=[];const KEY='ocr-offline-history-v1';
 try{const h=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(h))hist=h.filter(x=>x&&typeof x.text==='string')}catch{}
@@ -218,7 +287,9 @@ const drawHist=()=>{
 };
 out.oninput=()=>{const h=hist.find(x=>x.id===cur);if(h&&out.value.trim()){h.text=out.value;store();drawHist()}sync()};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(out.value);say('복사했습니다.')}catch{out.focus();out.select();say('글자를 모두 선택했습니다. 길게 눌러 복사해 주세요.')}};
-$('save').onclick=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0'),a=document.createElement('a'),u=URL.createObjectURL(new Blob(['\ufeff'+out.value],{type:'text/plain'}));a.href=u;a.download=`스캔_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.txt`;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)};
+const stamp=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return`스캔_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`};
+const down=(b,name)=>{const a=document.createElement('a'),u=URL.createObjectURL(b);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)};
+$('save').onclick=()=>down(new Blob(['\ufeff'+out.value],{type:'text/plain'}),stamp()+'.txt');
 $('share').hidden=!navigator.share;$('share').onclick=()=>navigator.share({text:out.value}).catch(()=>{});
 $('clear').onclick=()=>{out.value='';cur=null;showLow([]);say('');sync()};
 drawHist();sync();
