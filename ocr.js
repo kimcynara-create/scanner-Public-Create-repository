@@ -74,7 +74,7 @@ const scan=async({im,side=1280,cols,turned})=>{
   if(!turned){const t=await facing(im,B);if(t)return{turn:t}}
   for(let i=0;i<B.length;i++){const l=await read(im,B[i]);if(l.text&&l.score>.5)L.push(l);postMessage({progress:(i+1)/B.length})}
   /* 도장, 로고, 선처럼 글자로 착각하기 쉬운 모양을 뺀다. 표 안의 0, 1, - 처럼 크기가 보통이고 또렷한 것은 남긴다 */
-  const mid=typical(L),K=L.filter(l=>!(l.ch.length<=2&&((/^[oO0ㅇ○●◯□■◇◆•·.,|ㅣlI1\/\-_~=ㅡ一()\[\]]+$/.test(l.text)&&(l.score<.85||l.h>1.8*mid))||l.score<.6||(l.h>2.5*mid&&l.score<.9))));L.length=0;L.push(...K);
+  const mid=typical(L),K=L.filter(l=>!(l.ch.length<=2&&((/^[oO0ㅇ○●◯□■◇◆•·.,|ㅣlI1\/\-_~=ㅡ一()\[\]]+$/.test(l.text)&&Math.min(l.w,l.h)>1.7*mid)||(l.h>2.5*mid&&l.score<.9))));L.length=0;L.push(...K);
   const low=new Set();for(const l of L){let w='',m=1;for(const[c,v]of[...l.ch,[' ',1]]){if(c===' '){if(w&&m<.75)low.add(w);w='';m=1}else{w+=c;m=Math.min(m,v)}}}
   return{boxes:L.map(({cx,cy,w,h,a})=>({cx,cy,w,h,a})),text:lay(L,cols),low:[...low].slice(0,20),n:B.length};
 };
