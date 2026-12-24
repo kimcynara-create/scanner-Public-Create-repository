@@ -75,5 +75,5 @@ const Scan={
     for(let y=1;y<h-1;y+=2)for(let x=1;x<w-1;x+=2){const i=y*w+x,v=4*d[i]-d[i-1]-d[i+1]-d[i-w]-d[i+w],z=(y*N/h|0)*N+(x*N/w|0);S[z]+=v*v;C[z]++}
     return Math.max(...S.map((v,i)=>v/Math.max(1,C[i])));
   },
-  prepare(cv,q,inv){let g=this.warp(this.gray(cv),q);if(inv)g=this.invert(g);const cut=Math.round(Math.min(g.w,g.h)*.008);return this.toCanvas(this.flatten(g),cut,20)}
+  prepare(cv,q,inv){let g=this.warp(this.gray(cv),q);if(inv)g=this.invert(g);const cut=Math.round(Math.min(g.w,g.h)*.008);const c=this.toCanvas(this.flatten(g),cut,20);/* 사진 위 한 점(0~1)이 보정된 그림에서 어디인지 */c.at=({x,y})=>({x:x*(g.w-1)-cut+20,y:y*(g.h-1)-cut+20});return c}
 };

@@ -72,8 +72,23 @@ const facing=async(im,B)=>{
   const a=await avg(0);if(a>.9)return 0;return await avg(2)>a+.1?2:0;
 };
 const typical=B=>B.length?B.map(b=>Math.min(b.w,b.h)).sort((a,b)=>a-b)[B.length>>1]:0;
-const scan=async({im,side=1280,cols,turned})=>{
+/* 누른 자리의 글씨만: 가장 가까운 조각과, 그 옆에 띄어쓰기 정도로 붙어 있는 조각까지 한 덩어리로 본다 */
+const touched=async(im,B,tap,turned)=>{
+  let hit=null,d=1e9;for(const b of B){const X=tap.x-b.cx,Y=tap.y-b.cy,c=Math.cos(b.a),s=Math.sin(b.a),u=Math.max(0,Math.abs(X*c+Y*s)-b.w/2),v=Math.max(0,Math.abs(Y*c-X*s)-b.h/2),z=Math.hypot(u,v);if(z<d){d=z;hit=b}}
+  if(!hit||d>2*Math.min(hit.w,hit.h))return{lines:[],n:B.length};
+  if(!turned){
+    if(hit.h>2.5*hit.w){const a=await read(im,hit,1),b=await read(im,hit,3);return{turn:a.score>b.score?1:3}}
+    if(hit.w>2*hit.h){const a=await read(im,hit);if(a.score<.75&&(await read(im,hit,2)).score>a.score+.15)return{turn:2}}
+  }
+  const c=Math.cos(hit.a),s=Math.sin(hit.a),P=B.map(b=>({b,x:b.cx*c+b.cy*s,y:b.cy*c-b.cx*s})),me=P.find(q=>q.b===hit),G=[me];let more=true;
+  while(more){more=false;for(const q of P){if(G.includes(q))continue;if(G.some(g=>{const h=Math.min(g.b.h,q.b.h);return Math.abs(g.y-q.y)<.5*h&&Math.max(g.b.h,q.b.h)<1.8*h&&Math.abs(g.x-q.x)-(g.b.w+q.b.w)/2<=1.2*h})){G.push(q);more=true}}}
+  const L=[];for(const q of G){const l=await read(im,q.b);if(l.text&&l.score>.4)L.push(l)}
+  const R=lay(L,false);if(R.length>1){const all=R.flatMap(r=>r.boxes);R.splice(0,R.length,{...R[0],text:R.map(r=>r.text).join(' '),low:R.flatMap(r=>r.low),boxes:all})}
+  return{lines:R,n:B.length};
+};
+const scan=async({im,side=1280,cols,turned,tap})=>{
   const B=await find(im,side),L=[];
+  if(tap)return touched(im,B,tap,turned);
   if(!turned){const t=await facing(im,B);if(t)return{turn:t}}
   for(let i=0;i<B.length;i++){const l=await read(im,B[i]);if(l.text&&l.score>.5)L.push(l);postMessage({progress:(i+1)/B.length})}
   /* 도장, 로고, 선처럼 글자로 착각하기 쉬운 모양을 뺀다. 표 안의 0, 1, - 처럼 크기가 보통이고 또렷한 것은 남긴다 */
