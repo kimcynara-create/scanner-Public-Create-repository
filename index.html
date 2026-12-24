@@ -58,6 +58,11 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 #bar2{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:6px 16px 20px}
 #bar2 button{border-color:#8fbab9;justify-self:start}
 #snap{width:78px;height:78px;border-radius:50%;border:5px solid #fff!important;background:var(--hot);box-shadow:inset 0 0 0 4px #06282a}
+#shot{touch-action:manipulation;cursor:pointer}
+#pickAll button{flex:1 1 120px}#lines{margin-top:8px;max-height:52vh;overflow-y:auto;border-block:1px solid var(--line)}
+#lines label{display:flex;gap:12px;align-items:center;min-height:48px;padding:8px 10px;cursor:pointer;overflow-wrap:anywhere}
+#lines label+label{border-top:1px solid var(--line)}#lines input{width:24px;height:24px;accent-color:var(--hot);flex:none;margin:0}
+#lines label:has(:checked){background:var(--soft);font-weight:700}
 </style></head><body>
 <section id="stage">
 <div id="top"><h1>글자 스캐너</h1><span id="net" role="status">확인 중</span></div>
@@ -76,16 +81,21 @@ summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weig
 <p id="hint" hidden>읽은 범위가 어긋났으면 주황색 점을 끌어 맞추고 다시 읽기를 누르세요.</p>
 </section>
 <main>
-<fieldset><legend>글 배치</legend>
-<input class="vh" type="radio" name="lay" id="l1" value="1" checked><label class="btn" for="l1">일반 문서, 표</label>
-<input class="vh" type="radio" name="lay" id="l2" value="2"><label class="btn" for="l2">여러 단</label></fieldset>
-<label class="chk"><input type="checkbox" id="fine">작은 글씨가 많아요 (조금 느림)</label>
-<button class="hot" id="go" disabled>다시 읽기</button><button id="stop" hidden>중지</button>
+<button class="hot" id="go" hidden>다시 읽기</button><button id="stop" hidden>중지</button>
 <p id="msg" role="status"></p>
+<section id="picker" hidden><h2>읽을 줄 고르기</h2>
+<div class="row" id="pickAll"><button id="every">모두 선택</button><button id="none">모두 해제</button></div>
+<div id="lines"></div></section>
 <h2><label for="out">읽은 내용</label></h2>
 <textarea id="out" placeholder="읽은 글자가 여기에 나타납니다. 틀린 곳은 바로 고칠 수 있습니다." spellcheck="false"></textarea>
 <div class="row" id="acts"><button id="copy">복사</button><button id="save">파일로 저장</button><button id="share" hidden>공유</button><button id="clear">지우기</button></div>
 <div id="low" hidden><p>틀렸을 수 있는 글자입니다. 누르면 그 위치로 갑니다.</p><div class="row" id="lows"></div></div>
+<details><summary>잘 안 읽힐 때 설정</summary>
+<fieldset><legend>글 배치</legend>
+<input class="vh" type="radio" name="lay" id="l1" value="1" checked><label class="btn" for="l1">일반 문서, 표</label>
+<input class="vh" type="radio" name="lay" id="l2" value="2"><label class="btn" for="l2">여러 단</label></fieldset>
+<label class="chk"><input type="checkbox" id="fine">작은 글씨가 많아요 (조금 느림)</label>
+</details>
 <div class="row" style="margin-top:16px"><button id="demo" disabled>시험 문서로 확인해 보기</button><input class="vh" type="file" id="cam" accept="image/*" capture="environment"><label class="btn" for="cam">휴대폰 기본 카메라로 찍기</label></div>
 <h2>최근 기록</h2><ul id="hist"></ul>
 <p class="note">사진과 글자는 이 휴대폰 밖으로 나가지 않습니다. 기록은 글자만 최대 30개 남습니다.</p>
@@ -103,12 +113,12 @@ const ORT='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/',ORT2='http
 const FILES=[['ort.wasm.min.js',49026,ORT+'ort.wasm.min.js',ORT2+'ort.wasm.min.js'],['ort-wasm-simd-threaded.mjs',24618,ORT+'ort-wasm-simd-threaded.mjs',ORT2+'ort-wasm-simd-threaded.mjs'],['ort-wasm-simd-threaded.wasm',11246032,ORT+'ort-wasm-simd-threaded.wasm',ORT2+'ort-wasm-simd-threaded.wasm'],['det.onnx',4826518,DET+'inference.onnx'],['rec.yml',96039,REC+'inference.yml'],['rec.onnx',13418787,REC+'inference.onnx']],TOTAL=FILES.reduce((s,f)=>s+f[1],0);
 const $=i=>document.getElementById(i),cv=$('cv'),cx=cv.getContext('2d',{willReadFrequently:true}),out=$('out'),abs=f=>new URL(f,location.href).href;
 const FULL=()=>[[0,0],[1,0],[1,1],[0,1]];
-let photo=false,stream=null,warn='',quad=FULL(),ready=false,busy=null,worker=null,cur=null,onProg=null,loadNo=0;
+let editing=false,lines=[],pick=new Set(),clean=null,edited=false,photo=false,stream=null,warn='',quad=FULL(),ready=false,busy=null,worker=null,cur=null,onProg=null,loadNo=0;
 const say=t=>$('msg').textContent=t,has=()=>photo;
 /* 범위 고치기 화면과 글씨만 남긴 사진 화면을 오간다 */
-const mode=m=>{$('empty').hidden=true;$('pic').hidden=$('tools').hidden=$('hint').hidden=m!=='edit';$('shot').hidden=$('shotTools').hidden=m!=='shot'};
+const mode=m=>{$('empty').hidden=true;$('pic').hidden=$('tools').hidden=$('hint').hidden=m!=='edit';$('shot').hidden=$('shotTools').hidden=m!=='shot';editing=m==='edit';if(editing)$('picker').hidden=true;else $('picker').hidden=lines.length<2;$('go').hidden=!!busy||!editing};
 const sync=()=>{
-  const b=!!busy,e=!out.value;$('demo').disabled=b||!ready;$('go').hidden=b;$('stop').hidden=!b;$('go').disabled=!has()||!ready;
+  const b=!!busy,e=!out.value;$('demo').disabled=b||!ready;$('go').hidden=b||!editing;for(const i of['every','none','l1','l2','fine'])$(i).disabled=b;$('stop').hidden=!b;$('go').disabled=!has()||!ready;
   for(const i of['cam','camL','alb','rot','auto','full','edit','keepPic'])$(i).disabled=b;
   for(const i of['copy','save','share','clear'])$(i).disabled=b||e;
   out.readOnly=b;for(const d of dots)d.disabled=b;
@@ -211,9 +221,10 @@ $('go').onclick=async()=>{
     const go=im=>Promise.race([w.call({job:{im,side:$('fine').checked?1920:1280,cols:$('l2').checked,turned:me.turned}},[im.data.buffer]),halt]);
     let d=await go(im);
     if(d.turn){me.turned=true;for(let i=0;i<d.turn;i++)turn();im=pic();d=await go(im)}
-    const text=tidy(d.text||'');if(text)only(page,d.boxes);
-    if(!text)mode('edit'),say('글자를 찾지 못했습니다. 더 가까이, 밝은 곳에서 찍어 주세요.');
-    else{const l=[...new Set(d.low.map(tidy))].filter(x=>/[\p{L}\p{N}]/u.test(x));out.value=text;cur=Date.now();hist=[{id:cur,text},...hist].slice(0,30);store();drawHist();showLow(l);say(warn+(l.length?'다 읽었습니다. 아래 표시된 글자를 확인해 주세요.':'다 읽었습니다. 숫자와 이름은 원본과 비교해 주세요.'))}
+    lines=d.lines.map(l=>({...l,text:tidy(l.text),low:l.low.map(tidy).filter(x=>/[\p{L}\p{N}]/u.test(x))})).filter(l=>l.text);
+    pick.clear();edited=false;cur=null;out.value='';
+    if(!lines.length){mode('edit');say('글자를 찾지 못했습니다. 더 가까이, 밝은 곳에서 찍어 주세요.')}
+    else{clean=only(page,lines);listLines();if(lines.length===1)pick.add(0);mode('shot');picked();say(warn+(lines.length>1?`글씨 ${lines.length}줄을 찾았습니다. 사진이나 목록에서 읽을 줄을 누르세요.`:'다 읽었습니다. 숫자와 이름은 원본과 비교해 주세요.'))}
   }catch(e){
     const w=worker;worker=null;w?.kill();engine().catch(()=>{});
     if(e?.message==='stop')say('중지했습니다.');else{console.error(e);say('읽지 못했습니다. 앱을 닫았다 다시 열어 주세요. 계속되면 사진 크기를 줄여 보세요.')}
@@ -221,18 +232,50 @@ $('go').onclick=async()=>{
 };
 $('demo').onclick=()=>{const c=document.createElement('canvas');c.width=1300;c.height=1000;const x=c.getContext('2d');x.fillStyle='#4a4038';x.fillRect(0,0,1300,1000);x.translate(650,500);x.rotate(.05);x.fillStyle='#ece8e0';x.fillRect(-540,-410,1080,820);x.fillStyle='#333';x.font='30px "Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",sans-serif';['시험 문서','품목: 볼트 M8 수량 1,250개','담당자 연락 후 오전 10시까지 도착해 주세요.','합계 금액 3,487,500원 (부가세 별도)'].forEach((s,i)=>x.fillText(s,-450,-250+i*130));/* 글씨가 아닌 것들: 지워져야 정상 */x.fillStyle='#2f7d6b';x.beginPath();x.arc(380,-230,90,0,7);x.fill();x.fillStyle='#c98a3a';x.fillRect(290,60,170,220);x.strokeStyle='#777';x.lineWidth=3;x.strokeRect(-490,-340,980,690);c.toBlob(load)};
 $('stop').onclick=()=>busy?.stop();
-/* 글씨가 있는 자리만 옮겨 그리고 나머지는 흰색으로 비운다 */
-const only=(page,boxes)=>{
-  const P=boxes.map(b=>{const w=b.w/2+b.h*.12,h=b.h/2*1.08,c=Math.cos(b.a),s=Math.sin(b.a);return[[-w,-h],[w,-h],[w,h],[-w,h]].map(([x,y])=>[b.cx+x*c-y*s,b.cy+x*s+y*c])}),X=P.flat().map(p=>p[0]),Y=P.flat().map(p=>p[1]),m=24;
+const corners=(b,px=0,py=0)=>{const w=b.w/2+px,h=b.h/2+py,c=Math.cos(b.a),s=Math.sin(b.a);return[[-w,-h],[w,-h],[w,h],[-w,h]].map(([x,y])=>[b.cx+x*c-y*s,b.cy+x*s+y*c])};
+const trace=(g,q)=>{q.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.closePath()};
+/* 고른 줄의 글씨 자리만 옮겨 그리고 나머지는 흰색으로 비운다 */
+const only=(page,ls)=>{
+  const P=ls.flatMap(l=>l.boxes.map(b=>corners(b,b.h*.12,b.h*.04))),X=P.flat().map(p=>p[0]),Y=P.flat().map(p=>p[1]),m=24;
   const x0=Math.floor(Math.max(0,Math.min(...X))),y0=Math.floor(Math.max(0,Math.min(...Y))),x1=Math.ceil(Math.min(page.width,Math.max(...X))),y1=Math.ceil(Math.min(page.height,Math.max(...Y)));
-  const o=$('shot');o.width=x1-x0+2*m;o.height=y1-y0+2*m;const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.save();g.translate(m-x0,m-y0);
-  g.beginPath();for(const q of P){q.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.closePath()}g.clip();g.drawImage(page,0,0);g.restore();mode('shot');
+  const c=document.createElement('canvas');c.width=x1-x0+2*m;c.height=y1-y0+2*m;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.translate(m-x0,m-y0);
+  g.beginPath();for(const q of P)trace(g,q);g.clip();g.drawImage(page,0,0);return{c,dx:m-x0,dy:m-y0,page};
 };
+/* 줄 고르기: 고른 줄은 주황색, 나머지는 테두리만 */
+const paint=()=>{
+  if(!clean)return;const o=$('shot'),g=o.getContext('2d'),t=Math.max(1.5,clean.c.width/350);o.width=clean.c.width;o.height=clean.c.height;g.drawImage(clean.c,0,0);if(lines.length<2)return;
+  g.translate(clean.dx,clean.dy);g.lineWidth=t;lines.forEach((l,i)=>{const on=pick.has(i);g.beginPath();trace(g,corners(l.row,t*2,0));if(on){g.fillStyle='#ff6b4a40';g.fill()}else if(pick.size){g.fillStyle='#ffffff99';g.fill()}g.strokeStyle=on?'#ff6b4a':'#8fbab9';g.stroke()});
+};
+const listLines=()=>$('lines').replaceChildren(...lines.map((l,i)=>{const a=document.createElement('label'),c=document.createElement('input'),t=document.createElement('span');c.type='checkbox';c.id='line'+i;t.textContent=l.text.replace(/\t/g,'   ');c.onchange=()=>choose(i,c.checked);a.append(c,t);return a}));
+/* 고른 줄만 결과에 넣는다. 직접 고친 글이 있으면 그대로 두고 더하거나 뺀다 */
+const picked=()=>{
+  const on=lines.filter((_,i)=>pick.has(i));
+  if(!edited)out.value=on.map((l,i)=>(l.gap&&i?'\n':'')+l.text).join('\n');
+  lines.forEach((_,i)=>{const c=$('line'+i);if(c)c.checked=pick.has(i)});
+  if(out.value.trim()){const h=hist.find(x=>x.id===cur);if(h)h.text=out.value;else{cur=Date.now();hist=[{id:cur,text:out.value},...hist].slice(0,30)}}
+  else if(cur){hist=hist.filter(x=>x.id!==cur);cur=null}
+  store();drawHist();showLow([...new Set(on.flatMap(l=>l.low))].slice(0,20));paint();sync();
+  if(lines.length>1)say(on.length?`${lines.length}줄 중 ${on.length}줄을 읽었습니다. 숫자와 이름은 원본과 비교해 주세요.`:'읽을 줄을 누르세요.');
+};
+const choose=(i,on)=>{
+  if(busy)return;const t=lines[i].text;
+  if(edited){const v=out.value.split('\n');if(on)out.value=out.value.trim()?out.value.replace(/\n*$/,'\n')+t:t;else{const k=v.indexOf(t);if(k>=0)v.splice(k,1);out.value=v.join('\n')}}
+  on?pick.add(i):pick.delete(i);picked();
+};
+$('every').onclick=()=>{edited=false;lines.forEach((_,i)=>pick.add(i));picked()};
+$('none').onclick=()=>{edited=false;pick.clear();picked()};
+/* 손가락으로 정확히 누르기 어려우니 가장 가까운 줄을 고른다 */
+$('shot').onclick=e=>{
+  if(busy||lines.length<2)return;const r=$('shot').getBoundingClientRect(),k=clean.c.width/r.width,x=(e.clientX-r.left)*k-clean.dx,y=(e.clientY-r.top)*k-clean.dy;let best=-1,d=1e9;
+  lines.forEach(({row:b},i)=>{const X=x-b.cx,Y=y-b.cy,c=Math.cos(b.a),s=Math.sin(b.a),u=Math.max(0,Math.abs(X*c+Y*s)-b.w/2),v=Math.max(0,Math.abs(Y*c-X*s)-b.h/2),z=Math.hypot(u,v)+Math.abs(Y*c-X*s)*.001;if(z<d){d=z;best=i}});
+  if(best>=0&&d<30*k){choose(best,!pick.has(best));const c=$('line'+best),L=$('lines');L.scrollTop=c.closest('label').offsetTop-L.offsetTop-60}
+};
+for(const i of['l1','l2','fine'])$(i).addEventListener('change',()=>{if(photo&&!busy&&ready)$('go').click()});
 $('edit').onclick=()=>{mode('edit');say('주황색 점을 맞춘 뒤 다시 읽기를 누르세요.')};
-$('keepPic').onclick=()=>$('shot').toBlob(async b=>{
+$('keepPic').onclick=()=>(pick.size?only(clean.page,lines.filter((_,i)=>pick.has(i))):clean).c.toBlob(async b=>{
   const name=stamp()+'.png',f=new File([b],name,{type:'image/png'});
   if(/iPhone|iPad|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1&&navigator.canShare?.({files:[f]})){navigator.share({files:[f]}).catch(()=>{});return}
-  down(b,name);say('글씨 사진을 저장했습니다.');
+  down(b,name);say(pick.size&&lines.length>1?'고른 줄만 사진으로 저장했습니다.':'글씨 사진을 저장했습니다.');
 },'image/png');
 /* 글씨를 찾아 주는 카메라 */
 const vid=$('vid'),marks=$('marks');
@@ -282,16 +325,16 @@ const drawHist=()=>{
   if(!hist.length){const li=document.createElement('li');li.className='note';li.style.padding='10px 0';li.textContent='아직 읽은 글자가 없습니다.';$('hist').replaceChildren(li);return}
   $('hist').replaceChildren(...hist.map(h=>{const li=document.createElement('li'),o=document.createElement('button'),s=document.createElement('span'),t=document.createElement('small'),d=document.createElement('button');
     o.className='open';s.textContent=h.text.replace(/\s+/g,' ').slice(0,120);t.textContent=new Date(h.id).toLocaleString('ko-KR',{month:'long',day:'numeric',hour:'numeric',minute:'2-digit'});o.append(s,t);
-    o.onclick=()=>{if(busy)return;cur=h.id;out.value=h.text;showLow([]);say('기록을 불러왔습니다.');sync();out.scrollIntoView({block:'center'})};
+    o.onclick=()=>{if(busy)return;lines=[];pick.clear();edited=false;$('picker').hidden=true;paint();cur=h.id;out.value=h.text;showLow([]);say('기록을 불러왔습니다.');sync();out.scrollIntoView({block:'center'})};
     d.textContent='삭제';d.setAttribute('aria-label','이 기록 삭제');d.onclick=()=>{hist=hist.filter(x=>x!==h);store();drawHist()};li.append(o,d);return li}));
 };
-out.oninput=()=>{const h=hist.find(x=>x.id===cur);if(h&&out.value.trim()){h.text=out.value;store();drawHist()}sync()};
+out.oninput=()=>{edited=true;const h=hist.find(x=>x.id===cur);if(h&&out.value.trim()){h.text=out.value;store();drawHist()}sync()};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(out.value);say('복사했습니다.')}catch{out.focus();out.select();say('글자를 모두 선택했습니다. 길게 눌러 복사해 주세요.')}};
 const stamp=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return`스캔_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`};
 const down=(b,name)=>{const a=document.createElement('a'),u=URL.createObjectURL(b);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),5000)};
 $('save').onclick=()=>down(new Blob(['\ufeff'+out.value],{type:'text/plain'}),stamp()+'.txt');
 $('share').hidden=!navigator.share;$('share').onclick=()=>navigator.share({text:out.value}).catch(()=>{});
-$('clear').onclick=()=>{out.value='';cur=null;showLow([]);say('');sync()};
+$('clear').onclick=()=>{out.value='';cur=null;edited=false;pick.clear();showLow([]);say('');lines.forEach((_,i)=>{const c=$('line'+i);if(c)c.checked=false});paint();sync()};
 drawHist();sync();
 }
 </script></body></html>

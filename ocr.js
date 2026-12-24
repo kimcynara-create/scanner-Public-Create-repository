@@ -52,13 +52,16 @@ const read=async(im,b,turn=0)=>{
   return{...b,text:ch.map(c=>c[0]).join(''),ch,score:ch.length?ch.reduce((s,c)=>s+c[1],0)/ch.length:0};
 };
 /* 읽은 조각을 사람이 읽는 순서로: 같은 높이는 한 줄, 멀리 떨어진 칸은 탭 */
+const doubt=l=>{const low=[];let w='',m=1;for(const[c,v]of[...l.ch,[' ',1]]){if(c===' '){if(w&&m<.75)low.push(w);w='';m=1}else{w+=c;m=Math.min(m,v)}}return low};
 const lay=(L,cols)=>{
-  if(!L.length)return'';const A=L.map(l=>l.a).sort((x,y)=>x-y)[L.length>>1],c=Math.cos(A),s=Math.sin(A);
+  if(!L.length)return[];const A=L.map(l=>l.a).sort((x,y)=>x-y)[L.length>>1],c=Math.cos(A),s=Math.sin(A);
   const B=L.map(l=>({...l,x:l.cx*c+l.cy*s,y:l.cy*c-l.cx*s}));
   const rows=G=>{const R=[];for(const l of G.sort((p,q)=>p.y-q.y)){const r=R.find(r=>Math.abs(r.y-l.y)<.5*Math.min(r.h,l.h));if(r){r.i.push(l);r.y=r.i.reduce((z,q)=>z+q.y,0)/r.i.length}else R.push({y:l.y,h:l.h,i:[l]})}
-    return R.sort((p,q)=>p.y-q.y).map(r=>{r.i.sort((p,q)=>p.x-q.x);let t='';r.i.forEach((l,i)=>{if(i){const p=r.i[i-1],g=(l.x-l.w/2)-(p.x+p.w/2);t+=g>1.2*Math.min(l.h,p.h)?'\t':' '}t+=l.text});return t}).join('\n')};
+    return R.sort((p,q)=>p.y-q.y).map(r=>{r.i.sort((p,q)=>p.x-q.x);let t='';r.i.forEach((l,i)=>{if(i){const p=r.i[i-1],g=(l.x-l.w/2)-(p.x+p.w/2);t+=g>1.2*Math.min(l.h,p.h)?'\t':' '}t+=l.text});
+      const x0=Math.min(...r.i.map(l=>l.x-l.w/2)),x1=Math.max(...r.i.map(l=>l.x+l.w/2)),y0=Math.min(...r.i.map(l=>l.y-l.h/2)),y1=Math.max(...r.i.map(l=>l.y+l.h/2)),X=(x0+x1)/2,Y=(y0+y1)/2;
+      return{text:t,low:[...new Set(r.i.flatMap(doubt))],boxes:r.i.map(({cx,cy,w,h,a})=>({cx,cy,w,h,a})),row:{cx:X*c-Y*s,cy:X*s+Y*c,w:x1-x0,h:y1-y0,a:A}}})};
   if(!cols)return rows(B);
-  const split=(G,d)=>{if(G.length<4||d>3)return rows(G);const S=[...G].sort((p,q)=>(p.x-p.w/2)-(q.x-q.w/2));let e=-1e9,best=null;const h=G.map(l=>l.h).sort((x,y)=>x-y)[G.length>>1];S.forEach((l,i)=>{const g=l.x-l.w/2-e;if(i>1&&i<S.length-1&&g>.4*h&&(!best||g>best.g))best={g,i};e=Math.max(e,l.x+l.w/2)});return best?split(S.slice(0,best.i),d+1)+'\n\n'+split(S.slice(best.i),d+1):rows(G)};
+  const split=(G,d)=>{if(G.length<4||d>3)return rows(G);const S=[...G].sort((p,q)=>(p.x-p.w/2)-(q.x-q.w/2));let e=-1e9,best=null;const h=G.map(l=>l.h).sort((x,y)=>x-y)[G.length>>1];S.forEach((l,i)=>{const g=l.x-l.w/2-e;if(i>1&&i<S.length-1&&g>.4*h&&(!best||g>best.g))best={g,i};e=Math.max(e,l.x+l.w/2)});return best?[...split(S.slice(0,best.i),d+1),...split(S.slice(best.i),d+1).map((l,i)=>i?l:{...l,gap:true})]:rows(G)};
   return split(B,0);
 };
 /* 옆으로 눕거나 뒤집힌 사진인지: 긴 글줄 몇 개를 두 방향으로 읽어 더 자신 있는 쪽을 고른다. 시계 방향으로 몇 번 돌릴지 돌려준다 */
@@ -75,8 +78,7 @@ const scan=async({im,side=1280,cols,turned})=>{
   for(let i=0;i<B.length;i++){const l=await read(im,B[i]);if(l.text&&l.score>.5)L.push(l);postMessage({progress:(i+1)/B.length})}
   /* 도장, 로고, 선처럼 글자로 착각하기 쉬운 모양을 뺀다. 표 안의 0, 1, - 처럼 크기가 보통이고 또렷한 것은 남긴다 */
   const mid=typical(L),K=L.filter(l=>!(l.ch.length<=2&&((/^[oO0ㅇ○●◯□■◇◆•·.,|ㅣlI1\/\-_~=ㅡ一()\[\]]+$/.test(l.text)&&Math.min(l.w,l.h)>1.7*mid)||(l.h>2.5*mid&&l.score<.9))));L.length=0;L.push(...K);
-  const low=new Set();for(const l of L){let w='',m=1;for(const[c,v]of[...l.ch,[' ',1]]){if(c===' '){if(w&&m<.75)low.add(w);w='';m=1}else{w+=c;m=Math.min(m,v)}}}
-  return{boxes:L.map(({cx,cy,w,h,a})=>({cx,cy,w,h,a})),text:lay(L,cols),low:[...low].slice(0,20),n:B.length};
+  return{lines:lay(L,cols),n:B.length};
 };
 let chain=Promise.resolve();
 onmessage=e=>{const{id,boot:b,job,find:f}=e.data;chain=chain.then(async()=>{try{postMessage({id,ok:b?(await boot(b),true):f?(B=>{const m=typical(B);return B.filter(b=>B.length<3||Math.min(b.w,b.h)<2.2*m||Math.max(b.w,b.h)>1.8*Math.min(b.w,b.h))})(await find(f.im,f.side)):await scan(job)})}catch(x){postMessage({id,err:String(x?.message||x)})}})};
