@@ -255,7 +255,8 @@ const picked=()=>{
   const on=lines.filter((_,i)=>pick.has(i));
   if(!edited)out.value=on.map((l,i)=>(l.gap&&i?'\n':'')+l.text).join('\n');
   lines.forEach((_,i)=>{const c=$('line'+i);if(c)c.checked=pick.has(i)});
-  if(out.value.trim()){const h=hist.find(x=>x.id===cur);if(h)h.text=out.value;else{cur=Date.now();hist=[{id:cur,text:out.value},...hist].slice(0,30)}}
+  if(ZY);/* 출하 관리에서 연 창은 읽은 글을 기록에 남기지 않는다 */
+  else if(out.value.trim()){const h=hist.find(x=>x.id===cur);if(h)h.text=out.value;else{cur=Date.now();hist=[{id:cur,text:out.value},...hist].slice(0,30)}}
   else if(cur){hist=hist.filter(x=>x.id!==cur);cur=null}
   store();drawHist();showLow([...new Set(on.flatMap(l=>l.low))].slice(0,20));paint();sync();
   if(lines.length>1)say(on.length?`${lines.length}줄 중 ${on.length}줄을 읽었습니다. 숫자와 이름은 원본과 비교해 주세요.`:'읽을 줄을 누르세요.');
@@ -367,14 +368,16 @@ $('clear').onclick=()=>{out.value='';cur=null;edited=false;pick.clear();showLow(
 drawHist();sync();
 /* 출하 관리 번호 읽기 모드 */
 function zySend(text){
+  /* 번호 같은 글(숫자 3개 이상)이 없으면 보내지 않고 카메라를 다시 켠다 */
+  if(!(text.toUpperCase().replace(/\s*-\s*/g,'-').match(/[A-Z0-9][A-Z0-9-]*[A-Z0-9]/g)||[]).some(w=>w.length>=4&&(w.match(/\d/g)||[]).length>=3)){setTimeout(()=>{say('번호를 찾지 못했습니다. 번호 글씨를 눌러 다시 찍어 주세요.');if(!stream&&!busy)$('camL').click()},50);return}
   const op=window.opener;
   if(op&&!op.closed){try{op.postMessage({type:'scan-text',text,mode:ZY},'*')}catch{}
     if(ZY==='m'){say('출하 관리로 보냈습니다. 다음 캔을 찍으세요.');setTimeout(()=>{if(!stream&&!busy)$('camL').click()},900)}
-    else{say('출하 관리로 보냈습니다. 이 창은 닫힙니다.');setTimeout(()=>{window.close();say('출하 관리로 보냈습니다. 이 탭을 닫고 출하 관리로 돌아가세요.')},500)}}
+    else{say('출하 관리로 보냈습니다. 이 창은 닫힙니다.');setTimeout(()=>{window.close();say('출하 관리로 보냈습니다. 이 탭을 닫고 출하 관리로 돌아가세요.')},60)}}
   else{navigator.clipboard?.writeText(text).then(()=>say('읽은 내용을 복사했습니다. 출하 관리로 돌아가면 번호가 들어갑니다.'),()=>say('출하 관리 창을 찾지 못했습니다. 위 읽은 내용을 복사해 출하 관리에 붙여넣어 주세요.'))}
 }
 if(ZY){
-  const b=document.createElement('div');b.textContent=ZY==='m'?'출하 관리 · Canister No. 읽기 (여러 개)':'출하 관리 · Canister No. 읽기';b.style.cssText='background:#ff6b4a;color:#2a0d05;font-weight:700;text-align:center;padding:8px;border-radius:10px;margin-bottom:12px';$('stage').prepend(b);
+  const b=document.createElement('div');b.textContent=ZY==='m'?'출하 관리 · Canister No. 읽기 (여러 개)':'출하 관리 · Canister No. 읽기';b.style.cssText='background:#ff6b4a;color:#2a0d05;font-weight:700;text-align:center;padding:8px;border-radius:10px;margin-bottom:12px';$('stage').prepend(b);$('hist').hidden=$('hist').previousElementSibling.hidden=true;
   setTimeout(()=>{if(!stream&&!busy)$('camL').click()},300);
 }
 }
